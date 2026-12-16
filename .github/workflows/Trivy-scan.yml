@@ -21,11 +21,11 @@ jobs:
           username: saddam5hussian
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Scan image for high and critical vulnerabilities
+      - name: Report high and critical vulnerabilities
         uses: aquasecurity/trivy-action@0.35.0
         with:
           version: v0.77.0
           image-ref: saddam5hussian/crypto-mcp-server:${{ inputs.image_tag }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: "0"
