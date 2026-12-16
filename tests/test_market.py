@@ -5,7 +5,9 @@ from app.api.routes.market import ExchangeService
 from app.services.cache_service import ticker_cache
 from app.websocket.stream import ExchangeService as WebSocketExchangeService
 
+
 client = TestClient(app)
+
 
 def test_ticker_uses_exchange_service(monkeypatch):
     ticker_cache.clear()
@@ -22,6 +24,26 @@ def test_ticker_uses_exchange_service(monkeypatch):
         "source": "api",
         "data": {"symbol": "BTC/USDT", "last": 100},
     }
+
+
+def test_binance_uses_spot_market_data_api(monkeypatch):
+    config = {}
+
+    class FakeExchange:
+        urls = {"api": {"public": "https://api.binance.com/api/v3"}}
+
+    def create_exchange(options):
+        config.update(options)
+        return FakeExchange()
+
+    monkeypatch.setattr(ccxt, "binance", create_exchange)
+
+    service = ExchangeService("binance")
+
+    assert config["options"]["fetchMarkets"]["types"] == ["spot"]
+    assert service.exchange.urls["api"]["public"] == (
+        "https://data-api.binance.vision/api/v3"
+    )
 
 
 def test_websocket_stream_sends_ticker(monkeypatch):

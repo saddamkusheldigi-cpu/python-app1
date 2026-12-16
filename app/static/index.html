@@ -131,55 +131,71 @@ async function loadData() {
 
 // 🔹 WebSocket live
 const socketProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-const socket = new WebSocket(`${socketProtocol}//${window.location.host}/ws?symbol=${encodeURIComponent("BTC/USDT")}`);
+const socketUrl = `${socketProtocol}//${window.location.host}/ws?symbol=${encodeURIComponent("BTC/USDT")}`;
 const liveStatus = document.getElementById("live-status");
+let reconnectDelay = 1000;
 
-socket.onopen = function() {
-    liveStatus.innerText = "Connected; waiting for ticker data...";
-};
+function connectLiveFeed() {
+    let lastServerError = "";
+    const socket = new WebSocket(socketUrl);
 
-socket.onmessage = function(event) {
-    const msg = JSON.parse(event.data);
+    socket.onopen = function() {
+        reconnectDelay = 1000;
+        liveStatus.innerText = "Connected; waiting for ticker data...";
+        liveStatus.className = "live-status";
+    };
 
-    if (msg.error) {
-        liveStatus.innerText = msg.error;
+    socket.onmessage = function(event) {
+        const msg = JSON.parse(event.data);
+
+        if (msg.error) {
+            lastServerError = msg.error;
+            liveStatus.innerText = msg.error;
+            liveStatus.className = "live-status error";
+            return;
+        }
+
+        lastServerError = "";
+        liveStatus.innerText = "Live updates connected";
+        liveStatus.className = "live-status connected";
+
+        const last = msg.last || msg.close;
+        const bid = msg.bid || (last - 1);
+        const ask = msg.ask || (last + 1);
+
+        document.getElementById("last").innerText = last;
+        document.getElementById("bid").innerText = bid;
+        document.getElementById("ask").innerText = ask;
+
+        const time = new Date().toLocaleTimeString();
+
+        labels.push(time);
+        prices.push(last);
+
+        if (labels.length > 50) {
+            labels.shift();
+            prices.shift();
+        }
+
+        chart.update();
+    };
+
+    socket.onerror = function() {
+        liveStatus.innerText = "Live data connection error; reconnecting...";
         liveStatus.className = "live-status error";
-        return;
-    }
+    };
 
-    liveStatus.innerText = "Live updates connected";
-    liveStatus.className = "live-status connected";
+    socket.onclose = function() {
+        liveStatus.innerText = lastServerError
+            ? `${lastServerError} Reconnecting...`
+            : "Live data connection closed. Reconnecting...";
+        liveStatus.className = "live-status error";
+        window.setTimeout(connectLiveFeed, reconnectDelay);
+        reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+    };
+}
 
-    const last = msg.last || msg.close;
-    const bid = msg.bid || (last - 1);
-    const ask = msg.ask || (last + 1);
-
-    document.getElementById("last").innerText = last;
-    document.getElementById("bid").innerText = bid;
-    document.getElementById("ask").innerText = ask;
-
-    const time = new Date().toLocaleTimeString();
-
-    labels.push(time);
-    prices.push(last);
-
-    if (labels.length > 50) {
-        labels.shift();
-        prices.shift();
-    }
-
-    chart.update();
-};
-
-socket.onerror = function() {
-    liveStatus.innerText = "Live data connection error.";
-    liveStatus.className = "live-status error";
-};
-
-socket.onclose = function() {
-    liveStatus.innerText = "Live data connection closed.";
-    liveStatus.className = "live-status error";
-};
+connectLiveFeed();
 
 loadData();
 </script>
