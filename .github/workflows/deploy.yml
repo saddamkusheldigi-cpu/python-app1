@@ -50,14 +50,32 @@ jobs:
               --publish 80:80 \
               "saddam5hussian/crypto-mcp-server:${IMAGE_TAG}"
 
+            health_check_passed=0
             for attempt in $(seq 1 20); do
               if sudo docker exec crypto-mcp-server python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1/health', timeout=2).read()" >/dev/null 2>&1; then
                 echo "Deployment health check passed."
-                exit 0
+                health_check_passed=1
+                break
               fi
               sleep 3
             done
 
-            sudo docker logs crypto-mcp-server
-            echo "Deployment health check failed." >&2
-            exit 1
+            if [ "$health_check_passed" -ne 1 ]; then
+              sudo docker logs crypto-mcp-server
+              echo "Deployment health check failed." >&2
+              exit 1
+            fi
+
+            if ! sudo docker exec crypto-mcp-server python -c '
+            import json
+            from websockets.sync.client import connect
+
+            with connect("ws://127.0.0.1/ws?symbol=BTC%2FUSDT", open_timeout=10) as websocket:
+                ticker = json.loads(websocket.recv(timeout=15))
+                print("WebSocket ticker:", ticker)
+                assert ticker.get("last") is not None
+            '; then
+              echo "Live WebSocket ticker check failed." >&2
+              sudo docker logs --tail 50 crypto-mcp-server
+              exit 1
+            fi
