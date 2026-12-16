@@ -29,6 +29,7 @@ ENV PYTHONUNBUFFERED=1
 
 RUN apt-get update && \
     apt-get upgrade -y && \
+    apt-get purge -y python3-setuptools && \
     rm -rf /var/lib/apt/lists/*
 
 # Copy only installed packages from builder
