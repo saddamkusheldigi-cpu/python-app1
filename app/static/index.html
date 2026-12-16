@@ -126,7 +126,8 @@ async function loadData() {
 }
 
 // 🔹 WebSocket live
-const socket = new WebSocket("ws://127.0.0.1:8000/ws?symbol=BTC/USDT");
+const socketProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+const socket = new WebSocket(`${socketProtocol}//${window.location.host}/ws?symbol=${encodeURIComponent("BTC/USDT")}`);
 
 socket.onmessage = function(event) {
     const msg = JSON.parse(event.data);
