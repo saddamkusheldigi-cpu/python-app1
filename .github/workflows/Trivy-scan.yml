@@ -1,22 +1,21 @@
-name: docker image scan
+name: Scan Docker image with Trivy
 
 on:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      image_tag:
+        description: Docker image tag to scan
+        required: true
+        type: string
+
 jobs:
-    Docker_image_validation:
-        runs-on: ubuntu-latest
-        steps:
-            - name: code checkout
-              uses: actions/checkout@v4
-            - name: login to docker hub               #after build the image from docker file where we find the image (dockerhub)
-              uses: docker/login-action@v4            # so first we need to login dockerhub 
-              with:
-                username: ${{secrets.DOCKERHUB_USER}}        # for that reason we need this step to login
-                password: ${{secrets.DOCKERHUB_TOKEN}}
-            
-            - name: Trivy scanner 
-              uses: aquasecurity/trivy-action@0.35.0
-              with:
-                image-ref: ${{ secrets.DOCKERHUB_USER }}/crypto-mcp-server:${{github.sha}}
-                severity: 'CRITICAL,HIGH'
-                exit-code: '1'
+  image-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan image for high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: saddam5hussian/crypto-mcp-server:${{ inputs.image_tag }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

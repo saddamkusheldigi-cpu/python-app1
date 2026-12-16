@@ -1,25 +1,29 @@
-name: docker-build-push           #actual CI PART, which is build and push the docker image to docker hub
+name: Build and push Docker image
+
 on:
-    workflow_dispatch:
-    
-        
+  workflow_call:
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: true
+
 jobs:
-    build-and-push:
-        runs-on: ubuntu-latest
-        steps:
-            - name: checkout code
-              uses: actions/checkout@v6
-            - name: login to docker hub
-              uses: docker/login-action@v4
-              with: 
-                username: ${{ secrets.DOCKERHUB_USER }}
-                password: ${{ secrets.DOCKERHUB_TOKEN }}
-            - name: build and push to  docker
-              uses: docker/build-push-action@v7
-              with:
-                  context: .      #the context is the location of the docker file, which is in the root directory of the repository, so we use . to specify the current directory as the context
-                  push: true
-                  tags: |
-                      ${{ secrets.DOCKERHUB_USER }}/crypto-mcp-server:latest
-                      ${{ secrets.DOCKERHUB_USER }}/crypto-mcp-server:${{github.sha}}
-                      ${{ secrets.DOCKERHUB_USER }}/crypto-mcp-server:${{ github.ref_name }}
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: saddam5hussian
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            saddam5hussian/crypto-mcp-server:latest
+            saddam5hussian/crypto-mcp-server:${{ github.sha }}

@@ -1,4 +1,4 @@
-name: Test, build, and deploy to EC2
+name: Crypto MCP CI and deployment
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  tests:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -28,71 +28,43 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
+  code-quality:
+    uses: ./.github/workflows/code-quality.yml
+
+  dependency-scan:
+    uses: ./.github/workflows/dependency-scan.yml
+
+  dockerfile-validation:
+    uses: ./.github/workflows/dockerfile-validate.yml
+
+  secret-scan:
+    uses: ./.github/workflows/secret-scan.yml
+    secrets:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build-and-push:
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+    needs:
+      - tests
+      - code-quality
+      - dependency-scan
+      - dockerfile-validation
+      - secret-scan
+    uses: ./.github/workflows/docker-build-push.yml
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: saddam5hussian
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Build and push image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            saddam5hussian/crypto-mcp-server:latest
-            saddam5hussian/crypto-mcp-server:${{ github.sha }}
+  image-scan:
+    needs: build-and-push
+    uses: ./.github/workflows/Trivy-scan.yml
+    with:
+      image_tag: ${{ github.sha }}
 
   deploy:
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    steps:
-      - name: Deploy to EC2 over SSH
-        uses: appleboy/ssh-action@v1.2.2
-        env:
-          IMAGE_TAG: ${{ github.sha }}
-        with:
-          host: ${{ secrets.EC2_SSH_HOST }}
-          username: ${{ secrets.EC2_SSH_USERNAME }}
-          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
-          envs: IMAGE_TAG
-          script: |
-            set -eu
-
-            if ! command -v docker >/dev/null 2>&1; then
-              if command -v apt-get >/dev/null 2>&1; then
-                sudo apt-get update -y
-                sudo apt-get install -y docker.io
-              else
-                echo "Docker is missing and this workflow installs it only on Ubuntu/Debian." >&2
-                exit 1
-              fi
-            fi
-
-            sudo systemctl enable --now docker
-            sudo docker pull "saddam5hussian/crypto-mcp-server:${IMAGE_TAG}"
-            sudo docker rm -f crypto-mcp-server >/dev/null 2>&1 || true
-            sudo docker run --detach \
-              --name crypto-mcp-server \
-              --restart unless-stopped \
-              --publish 80:80 \
-              "saddam5hussian/crypto-mcp-server:${IMAGE_TAG}"
-
-            for attempt in $(seq 1 20); do
-              if sudo docker exec crypto-mcp-server python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1/health', timeout=2).read()" >/dev/null 2>&1; then
-                echo "Deployment health check passed."
-                exit 0
-              fi
-              sleep 3
-            done
-
-            sudo docker logs crypto-mcp-server
-            echo "Deployment health check failed." >&2
-            exit 1
+    needs: image-scan
+    uses: ./.github/workflows/deploy.yml
+    with:
+      image_tag: ${{ github.sha }}
+    secrets:
+      EC2_SSH_HOST: ${{ secrets.EC2_SSH_HOST }}
+      EC2_SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+      EC2_SSH_USERNAME: ${{ secrets.EC2_SSH_USERNAME }}

@@ -43,6 +43,9 @@
         .green { color: #22c55e; }
         .blue { color: #60a5fa; }
         .red { color: #f87171; }
+        .live-status { min-height: 1.2em; color: #94a3b8; }
+        .live-status.error { color: #f87171; }
+        .live-status.connected { color: #22c55e; }
 
         canvas {
             margin-top: 20px;
@@ -73,6 +76,7 @@
             <div id="ask" class="red">--</div>
         </div>
     </div>
+    <p id="live-status" class="live-status">Connecting to live data...</p>
 </div>
 
 <div class="card">
@@ -128,9 +132,23 @@ async function loadData() {
 // 🔹 WebSocket live
 const socketProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
 const socket = new WebSocket(`${socketProtocol}//${window.location.host}/ws?symbol=${encodeURIComponent("BTC/USDT")}`);
+const liveStatus = document.getElementById("live-status");
+
+socket.onopen = function() {
+    liveStatus.innerText = "Connected; waiting for ticker data...";
+};
 
 socket.onmessage = function(event) {
     const msg = JSON.parse(event.data);
+
+    if (msg.error) {
+        liveStatus.innerText = msg.error;
+        liveStatus.className = "live-status error";
+        return;
+    }
+
+    liveStatus.innerText = "Live updates connected";
+    liveStatus.className = "live-status connected";
 
     const last = msg.last || msg.close;
     const bid = msg.bid || (last - 1);
@@ -151,6 +169,16 @@ socket.onmessage = function(event) {
     }
 
     chart.update();
+};
+
+socket.onerror = function() {
+    liveStatus.innerText = "Live data connection error.";
+    liveStatus.className = "live-status error";
+};
+
+socket.onclose = function() {
+    liveStatus.innerText = "Live data connection closed.";
+    liveStatus.className = "live-status error";
 };
 
 loadData();
