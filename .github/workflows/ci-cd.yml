@@ -1,0 +1,110 @@
+name: Production CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false # Deploy ko beech mein mat roko, queue mein rakho
+
+permissions:
+  contents: read
+
+jobs:
+  ci-checks:
+    name: Test, Lint & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip" # Pip downloads fast honge
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt flake8 pytest
+
+      - name: Lint (Critical errors)
+        run: flake8 app tests --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: Run tests
+        run: pytest -q
+
+  build-and-deploy:
+    name: Build, Push & Deploy (EC2)
+    needs: ci-checks
+    if: github.event_name != 'pull_request' # PR par sirf test hoga, deploy nahi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: saddam5hussian
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push (with GHA Cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: |
+            saddam5hussian/crypto-mcp-server:latest
+            saddam5hussian/crypto-mcp-server:${{ github.sha }}
+
+      - name: Deploy with Health Check & Cleanup
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.EC2_SSH_HOST }}
+          username: ${{ secrets.EC2_SSH_USERNAME }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          script: |
+            set -euo pipefail
+            NEW_IMAGE="saddam5hussian/crypto-mcp-server:${{ github.sha }}"
+            PREV_IMAGE=$(docker inspect --format='{{.Config.Image}}' crypto-mcp-server 2>/dev/null || echo "")
+
+            docker pull "$NEW_IMAGE"
+            docker rm -f crypto-mcp-server || true
+            docker run -d --name crypto-mcp-server --restart unless-stopped -p 80:80 "$NEW_IMAGE"
+
+            # Health check
+            for i in $(seq 1 20); do
+              if docker exec crypto-mcp-server python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1/health')" >/dev/null 2>&1; then
+                echo "Health check passed! Cleaning old images..."
+                docker image prune -f --filter "until=168h"
+                exit 0
+              fi
+              sleep 3
+            done
+
+            echo "Health check FAILED! Logs:"
+            docker logs --tail 50 crypto-mcp-server
+
+            # Auto-Rollback
+            if [ -n "$PREV_IMAGE" ]; then
+              echo "Rolling back to $PREV_IMAGE..."
+              docker rm -f crypto-mcp-server || true
+              docker run -d --name crypto-mcp-server --restart unless-stopped -p 80:80 "$PREV_IMAGE"
+            fi
+            exit 1
