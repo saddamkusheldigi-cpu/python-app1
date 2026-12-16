@@ -29,11 +29,12 @@ ENV PYTHONUNBUFFERED=1
 
 RUN apt-get update && \
     apt-get upgrade -y && \
-    rm -rf /var/lib/apt/lists/* && \
-    python -m pip install --no-cache-dir --upgrade pip setuptools wheel
+    rm -rf /var/lib/apt/lists/*
 
 # Copy only installed packages from builder
 COPY --from=builder /install /usr/local
+
+RUN python -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" wheel
 
 # Copy application code
 COPY . .
