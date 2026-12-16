@@ -7,11 +7,20 @@ on:
         description: Docker image tag to scan
         required: true
         type: string
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: true
 
 jobs:
   image-scan:
     runs-on: ubuntu-latest
     steps:
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: saddam5hussian
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Scan image for high and critical vulnerabilities
         uses: aquasecurity/trivy-action@0.35.0
         with:
