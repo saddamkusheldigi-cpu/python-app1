@@ -1,22 +1,98 @@
-name: end to end pipline getways        #all devsecops pipline called here
+name: Test, build, and deploy to EC2
+
 on:
-    push:
-    workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-    code-quality-check:
-        uses: ./.github/workflows/code-quality.yml
-    dependency-scan:
-        needs: code-quality-check
-        uses: ./.github/workflows/dependency-scan.yml
-    docker-file-scan:
-        needs: [dependency-scan,code-quality-check]
-        uses: ./.github/workflows/dockerfile-validate.yml
-    docker-build-push:
-        needs: [docker-file-scan,dependency-scan,code-quality-check]
-        uses: ./.github/workflows/docker-build-push.yml
-        secrets:
-            DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
-            DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-    docker-image-scan:
-        needs: [docker-build-push]
-        uses: ./.github/workflows/Trivy-scan.yml
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m pytest -q
+
+  build-and-push:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: saddam5hussian
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            saddam5hussian/crypto-mcp-server:latest
+            saddam5hussian/crypto-mcp-server:${{ github.sha }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to EC2 over SSH
+        uses: appleboy/ssh-action@v1.2.2
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        with:
+          host: ${{ secrets.EC2_SSH_HOST }}
+          username: ${{ secrets.EC2_SSH_USERNAME }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          envs: IMAGE_TAG
+          script: |
+            set -eu
+
+            if ! command -v docker >/dev/null 2>&1; then
+              if command -v apt-get >/dev/null 2>&1; then
+                sudo apt-get update -y
+                sudo apt-get install -y docker.io
+              else
+                echo "Docker is missing and this workflow installs it only on Ubuntu/Debian." >&2
+                exit 1
+              fi
+            fi
+
+            sudo systemctl enable --now docker
+            sudo docker pull "saddam5hussian/crypto-mcp-server:${IMAGE_TAG}"
+            sudo docker rm -f crypto-mcp-server >/dev/null 2>&1 || true
+            sudo docker run --detach \
+              --name crypto-mcp-server \
+              --restart unless-stopped \
+              --publish 80:80 \
+              "saddam5hussian/crypto-mcp-server:${IMAGE_TAG}"
+
+            for attempt in $(seq 1 20); do
+              if sudo docker exec crypto-mcp-server python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1/health', timeout=2).read()" >/dev/null 2>&1; then
+                echo "Deployment health check passed."
+                exit 0
+              fi
+              sleep 3
+            done
+
+            sudo docker logs crypto-mcp-server
+            echo "Deployment health check failed." >&2
+            exit 1

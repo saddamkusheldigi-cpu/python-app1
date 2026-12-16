@@ -1,1 +1,8 @@
-service
+services:
+  crypto-mcp-server:
+    image: ${DOCKERHUB_USER:-crypto-mcp-server}/crypto-mcp-server:${DOCKER_TAG:-latest}
+    ports:
+      - "80:80"
+    restart: unless-stopped
+    environment:
+      PYTHONUNBUFFERED: "1"
