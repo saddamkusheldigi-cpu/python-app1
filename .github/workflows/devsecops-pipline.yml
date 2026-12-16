@@ -39,8 +39,6 @@ jobs:
 
   secret-scan:
     uses: ./.github/workflows/secret-scan.yml
-    secrets:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build-and-push:
     needs:
