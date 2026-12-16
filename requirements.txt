@@ -5,3 +5,4 @@ ccxt
 cachetools
 pytest
 httpx
+setuptools>=78.1.1
